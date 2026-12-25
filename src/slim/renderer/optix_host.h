@@ -4,8 +4,8 @@
 #include <owl/owl.h>
 #include "./optix_shared_host_device.h"
 
-extern "C" char renderer_optix_ptx[];
-
+extern "C"       uint8_t  renderer_optix_optixir[];
+extern "C" const uint32_t renderer_optix_optixir_length;
 
 struct OptiXRenderer {
     OWLContext      owl = 0;
@@ -17,7 +17,7 @@ struct OptiXRenderer {
         owl = owlContextCreate(nullptr,1);
         assert(owl && "could not create context");
 
-        mod = owlModuleCreate(owl, renderer_optix_ptx);
+        mod = owlModuleCreateFromIR(owl, renderer_optix_optixir, renderer_optix_optixir_length);
         assert(mod && "could not create module");
 
         OWLVarDecl rgVars[] = { { nullptr } };

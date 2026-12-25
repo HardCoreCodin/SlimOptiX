@@ -16,16 +16,16 @@ if (NOT(TARGET owl::owl))
     add_subdirectory(submodules/owl builddir-owl EXCLUDE_FROM_ALL)
 endif()
 
-embed_ptx(
-        OUTPUT_TARGET renderer_optix-ptx
-        PTX_LINK_LIBRARIES owl::owl
+embed_optixir(
+        OUTPUT_TARGET renderer_optix_optixir
+        OPTIXIR_LINK_LIBRARIES owl::owl
         SOURCES src/slim/renderer/renderer_optix.cu
 )
 
 add_executable(SlimOptix WIN32 src/examples/SlimOptix.cu)
 target_link_libraries(SlimOptix PRIVATE
         owl::owl_static
-        renderer_optix-ptx
+        renderer_optix_optixir
 )
 
 #project(02_Geometry)
