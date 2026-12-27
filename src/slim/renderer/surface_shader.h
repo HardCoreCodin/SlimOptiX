@@ -3,7 +3,6 @@
 #include "../core/ray.h"
 #include "../core/texture.h"
 #include "../scene/material.h"
-#include "../scene/scene_tracer.h"
 
 
 INLINE_XPU Color sample(const Material &material, u8 slot, const Texture *textures, vec2 uv, f32 uv_coverage) {
@@ -14,25 +13,44 @@ INLINE_XPU Color sample(const Texture &texture, const RayHit &hit) {
     return texture.sample(hit.uv.x, hit.uv.y, hit.uv_coverage).color;
 }
 
-INLINE_XPU Color sample(Material &material, const RayHit &hit, u8 texture_slot, const Texture *textures) {
+INLINE_XPU Color sample(const Material &material, const RayHit &hit, u8 texture_slot, const Texture *textures) {
     return sample(material, texture_slot, textures, hit.uv, hit.uv_coverage);
 }
 
-INLINE_XPU Color sampleAlbedo(Material &material, const RayHit &hit, const Texture *textures) {
+INLINE_XPU Color sampleAlbedo(const Material &material, const RayHit &hit, const Texture *textures) {
     return sample(material, hit, 0, textures);
 }
 
-INLINE_XPU Color sampleNormal(Material &material, const RayHit &hit, const Texture *textures) {
+INLINE_XPU Color sampleNormal(const Material &material, const RayHit &hit, const Texture *textures) {
     return sample(material, hit, 1, textures);
 }
 
-INLINE_XPU vec3 sampleNormal(Material &material, const RayHit &hit, const Texture *textures, const vec3 &normal) {
+INLINE_XPU vec3 sampleNormal(const Material &material, const RayHit &hit, const Texture *textures, const vec3 &normal) {
     return rotateNormal(normal, sampleNormal(material, hit, textures), material.normal_magnitude);
 }
 
+INLINE_XPU Color sampleSkyboxColor(const vec3& dir, const RayTracerSettings& settings, const Texture* textures) {
+    return settings.render_mode == RenderMode_Beauty &&
+           settings.skybox_color_texture_id >= 0 ?
+        textures[settings.skybox_color_texture_id].sampleCube(dir.x, dir.y, dir.z).color : Black;
+}
+
+INLINE_XPU Color sampleSkyboxRadiance(const vec3& dir, const RayTracerSettings& settings, const Texture* textures) {
+    return settings.render_mode == RenderMode_Beauty &&
+           settings.skybox_radiance_texture_id >= 0 ?
+        textures[settings.skybox_radiance_texture_id].sampleCube(dir.x, dir.y, dir.z).color : Black;
+}
+
+INLINE_XPU Color sampleSkyboxIrradiance(const vec3& dir, const RayTracerSettings& settings, const Texture* textures) {
+    return settings.render_mode == RenderMode_Beauty &&
+           settings.skybox_irradiance_texture_id >= 0 ?
+        textures[settings.skybox_irradiance_texture_id].sampleCube(dir.x, dir.y, dir.z).color : Black;
+}
+
+
 struct SurfaceShader {
-    Geometry *geometry = nullptr;
-    Material *material = nullptr;
+    const Geometry *geometry = nullptr;
+    const Material *material = nullptr;
     Color F, albedo_from_map, Fs, Fd;
     Ray shadow_ray;
     RayHit shadow_hit;
@@ -40,25 +58,25 @@ struct SurfaceShader {
     f32 Ld, Ld2, NdotL, NdotV, NdotH, HdotL, IOR;
     bool refracted = false;
 
-    INLINE_XPU bool inShadow(const Scene &scene, SceneTracer &scene_tracer, const vec3 &origin, const vec3 &direction, float max_distance = INFINITY) {
-        shadow_ray.origin = origin;
-        shadow_ray.direction = direction;
-        return scene_tracer.trace(shadow_ray, shadow_hit, scene, true, max_distance);
+    INLINE_XPU void shadeFromLight(const Light &light, Color &color) {
+        radianceFraction();
+        color = (Fs + Fd).mulAdd(light.color * (NdotL * light.intensity / Ld2), color);
     }
 
-    INLINE_XPU void shadeFromLight(const Light &light, const Scene &scene, SceneTracer &scene_tracer, Color &color) {
-        if (isFacingLight(light) && (
-                !(light.flags & Light_IsShadowing) ||
-                !inShadow(scene, scene_tracer, P, L, Ld)
-            )
-        ) {
-            // color += fr(p, L, V) * Li(p, L) * cos(w)
-            radianceFraction();
-            color = (Fs + Fd).mulAdd(light.color * (NdotL * light.intensity / Ld2), color);
-        }
+    INLINE_XPU void shadeFromIBL(const RayTracerSettings& settings, const Texture* textures, Color& color) {
+        if (settings.skybox_irradiance_texture_id < 0 ||
+            settings.skybox_radiance_texture_id < 0)
+            return;
+
+        L = N;
+        NdotL = 1.0f;
+        Color D{sampleSkyboxRadiance(N, settings, textures)};
+        Color S{sampleSkyboxIrradiance(R, settings, textures)};
+        radianceFraction();
+        color = D.mulAdd(Fd, Fs.mulAdd(S, color));
     }
 
-    INLINE_XPU void prepareForShading(Ray &ray, RayHit &hit, Material *materials, const Texture *textures) {
+    INLINE_XPU void prepareForShading(Ray &ray, RayHit &hit, const CameraRayProjection& projection, const Material *materials, const Texture *textures) {
         // Finalize hit:
         const vec2 &uv_repeat{materials[geometry->material_id].uv_repeat};
         hit.uv *= uv_repeat;
@@ -66,7 +84,18 @@ struct SurfaceShader {
 
         // Compute uvs and uv-coverage using Ray Cones:
         // Note: This is done while the hit is still in LOCAL space and using its LOCAL and PRE-NORMALIZED ray direction
-        hit.cone_width = hit.distance * hit.scaling_factor;
+        hit.cone_width = hit.distance / (
+            sqrtf(
+                projection.squared_distance_to_projection_plane +
+                    vec2{
+                        ray.pixel_coords.x,
+                        -ray.pixel_coords.y
+                    }.scaleAdd(
+                        projection.sample_size,
+                        projection.C_start
+                    ).squaredLength()
+            )
+        );
         hit.cone_width *= hit.cone_width;
         hit.cone_width *= hit.cone_width;
         hit.uv_coverage *= hit.cone_width / (
@@ -82,7 +111,7 @@ struct SurfaceShader {
 
 
         material = materials + geometry->material_id;
-        if (material->hasNormalMap())
+        if (textures && material->hasNormalMap())
             hit.normal = rotateNormal(
                     hit.normal,
                     sampleNormal(*material, hit, textures),
@@ -94,7 +123,7 @@ struct SurfaceShader {
         R = RF = ray.direction.reflectedAround(N);
         V = -ray.direction;
         NdotV = clampedValue(N.dot(V));
-        albedo_from_map = material->hasAlbedoMap() ? sampleAlbedo(*material, hit, textures) : White;
+        albedo_from_map = (textures && material->hasAlbedoMap()) ? sampleAlbedo(*material, hit, textures) : White;
 
         refracted = material->isRefractive();
         if (refracted) {
@@ -185,18 +214,18 @@ struct SurfaceShader {
         };
     }
 
-    INLINE_XPU bool shadeFromEmissiveQuads(const Scene &scene, Color &color) {
+    INLINE_XPU bool shadeFromEmissiveQuads(const Geometry* geometries, u32 geometry_count, const Material* materials, Color &color) {
         bool found = false;
 
         vec3 Ro;
         f32 Ld_rcp, sphere_squared_distance_To_center;
 
-        Transform *xform;
-        Geometry *shadowing_geo, *emissive_quad = scene.geometries;
-        for (u32 i = 0; i < scene.counts.geometries; i++, emissive_quad++) {
+        const Transform *xform;
+        const Geometry *shadowing_geo, *emissive_quad = geometries;
+        for (u32 i = 0; i < geometry_count; i++, emissive_quad++) {
             if (emissive_quad == geometry ||
                 emissive_quad->type != GeometryType_Quad ||
-                !(scene.materials[emissive_quad->material_id].isEmissive()))
+                !(materials[emissive_quad->material_id].isEmissive()))
                 continue;
 
             xform = &emissive_quad->transform;
@@ -230,8 +259,8 @@ struct SurfaceShader {
                     continue;
 
                 f32 shaded_light = 1.0f;
-                shadowing_geo = scene.geometries;
-                for (u32 s = 0; s < scene.counts.geometries; s++, shadowing_geo++) {
+                shadowing_geo = geometries;
+                for (u32 s = 0; s < geometry_count; s++, shadowing_geo++) {
                     if (shadowing_geo == emissive_quad||
                         shadowing_geo == geometry)
                         continue;
@@ -255,11 +284,34 @@ struct SurfaceShader {
 
                 if (shaded_light > 0.0f) {
                     radianceFraction();
-                    color = (Fd + Fs).mulAdd(scene.materials[emissive_quad->material_id].emission * (emission_intensity * shaded_light * 7.0f), color);
+                    color = (Fd + Fs).mulAdd(materials[emissive_quad->material_id].emission * (emission_intensity * shaded_light * 7.0f), color);
                 }
             }
         }
 
         return found;
+    }
+
+    INLINE_XPU Color shadePixelDebug(
+        Ray& ray,
+        RayHit &hit,
+        const RayTracerSettings &settings,
+        const CameraRayProjection &projection,
+        const Material *materials,
+        const Texture *textures = nullptr) {
+        prepareForShading(ray, hit, projection, materials, textures);
+        const f32 depth = projection.getDepthAt(hit.position);
+        switch (settings.render_mode) {
+            case RenderMode_UVs      : return getColorByUV(hit.uv);
+            case RenderMode_Depth    : return getColorByDistance(hit.distance);
+            case RenderMode_CameraPos: return fractionColor(projection.getInCameraSpace(hit.position));
+            case RenderMode_Positions: return positionColor(hit.position);
+            case RenderMode_Normals  : return directionToColor(hit.normal);
+            case RenderMode_NormalMap: return sampleNormal(*material, hit, textures);
+            case RenderMode_MipLevel : return textures ? settings.mip_level_colors[textures[0].mipLevel(hit.uv_coverage)] : Grey;
+            case RenderMode_Albedo   : return albedo_from_map;
+            default: break;
+        }
+        return Black;
     }
 };

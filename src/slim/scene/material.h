@@ -4,27 +4,6 @@
 #include "../math/vec3.h"
 #include "../math/vec4.h"
 #include "../math/quat.h"
-#include "../core/transform.h"
-
-#define LIGHT_RADIUS_INTENSITY_FACTOR 64.0f
-#define LIGHT_INTENSITY_RADIUS_FACTOR (1.0f / LIGHT_RADIUS_INTENSITY_FACTOR)
-
-enum LightFlags {
-    Light_None,
-
-    Light_IsDirectional,
-    Light_IsShadowing,
-};
-
-struct Light {
-    Color color{White};
-    Transform transform{};
-    f32 intensity = 1.0f;
-    u8 flags = Light_IsShadowing;
-
-    INLINE_XPU bool isDirectional() const { return flags & Light_IsDirectional; }
-    INLINE_XPU bool isPoint() const { return !(isDirectional()); }
-};
 
 INLINE_XPU f32 ggxTrowbridgeReitz_D(f32 roughness, f32 NdotH) { // NDF
     // http://graphicrants.blogspot.com/2013/08/specular-brdf-reference.html

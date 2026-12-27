@@ -62,8 +62,10 @@ void uploadSceneBVH(const Scene &scene)   {
     if (scene.counts.geometries) uploadN(scene.bvh_leaf_geometry_indices, t_scene.bvh_leaf_geometry_indices, scene.counts.geometries)
 }
 
-void initDataOnGPU(const Scene &scene, OptiXRenderer& optix_renderer) {
+void initDataOnGPU(const Scene &scene, Camera &camera, OptiXRenderer& optix_renderer) {
     t_scene = scene;
+    t_render_data.scene_counts = scene.counts;
+
     gpuErrchk(cudaMalloc(&t_render_data.content, sizeof(u32) * MAX_WINDOW_SIZE * 4))
     gpuErrchk(cudaMalloc(&t_scene.bvh_leaf_geometry_indices, sizeof(u32) * scene.counts.geometries))
     gpuErrchk(cudaMalloc(&t_scene.bvh.nodes,sizeof(BVHNode)  * scene.counts.geometries * 2))
@@ -163,5 +165,6 @@ void initDataOnGPU(const Scene &scene, OptiXRenderer& optix_renderer) {
 
     uploadConstant(&t_scene, d_scene)
 
-    optix_renderer.init(t_scene);
+    optix_renderer.init(scene, t_scene);
+    // optix_renderer.init(camera);
 }

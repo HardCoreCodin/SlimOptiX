@@ -291,7 +291,10 @@ enum RenderMode {
     RenderMode_Beauty,
     RenderMode_Depth,
     RenderMode_MipLevel,
-    RenderMode_UVs
+    RenderMode_UVs,
+    RenderMode_Positions,
+    RenderMode_CameraPos,
+    RenderMode_Albedo
 };
 
 enum Axis {
@@ -454,10 +457,10 @@ struct ByteColor {
 
     INLINE_XPU ByteColor(u8 R = 0, u8 G = 0, u8 B = 0, u8 A = 0) : B{B}, G{G}, R{R}, A{A} {}
     INLINE_XPU ByteColor(f32 r, f32 g, f32 b, f32 a = 0.0f) :
-        B{(u8)(b * FLOAT_TO_COLOR_COMPONENT)},
-        G{(u8)(g * FLOAT_TO_COLOR_COMPONENT)},
-        R{(u8)(r * FLOAT_TO_COLOR_COMPONENT)},
-        A{(u8)(a * FLOAT_TO_COLOR_COMPONENT)} {}
+        B{(u8)(clampedValue(b) * FLOAT_TO_COLOR_COMPONENT)},
+        G{(u8)(clampedValue(g) * FLOAT_TO_COLOR_COMPONENT)},
+        R{(u8)(clampedValue(r) * FLOAT_TO_COLOR_COMPONENT)},
+        A{(u8)(clampedValue(a) * FLOAT_TO_COLOR_COMPONENT)} {}
 
     INLINE_XPU ByteColor(u32 value) :
         B{(u8)value},
@@ -1142,4 +1145,8 @@ struct RayTracerSettings {
     RenderMode render_mode;
     ColorID mip_level_colors[9];
     bool useOptiX;
+};
+
+struct SceneCountsData {
+    u32 geometries, cameras, lights, materials, textures, meshes, grids, boxes, tets, quads, curves;
 };

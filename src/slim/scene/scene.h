@@ -5,18 +5,14 @@
 #include "./box.h"
 #include "./tet.h"
 #include "./quad.h"
+#include "./light.h"
 #include "./camera.h"
 #include "./material.h"
 #include "./bvh_builder.h"
 #include "../core/texture.h"
-#include "../core/ray.h"
 #include "../core/transform.h"
 #include "../serialization/texture.h"
 #include "../serialization/mesh.h"
-
-struct SceneCountsData {
-    u32 geometries, cameras, lights, materials, textures, meshes, grids, boxes, tets, quads, curves;
-};
 
 struct SceneCounts : SceneCountsData {
      SceneCounts(u32 geometries = 0, u32 cameras = 0, u32 lights = 0, u32 materials = 0, u32 textures = 0,

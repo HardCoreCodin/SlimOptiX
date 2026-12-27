@@ -49,12 +49,13 @@ struct Selection {
             Light *hit_light = nullptr;
             Light *current_light = scene.lights;
 
-            if (scene.lights)
+            if (scene.lights) {
+                LightTracer light_tracer{};
                 for (u32 i = 0; i < scene.counts.lights; i++, current_light++) {
                     local_ray.localize(ray, current_light->transform);
                     local_ray_hit.distance = INFINITY;
                     if (current_light->isPoint() &&
-                        scene_tracer.light_tracer.hit(
+                        light_tracer.trace(
                             {0.0f},
                             current_light->intensity * 0.5f * LIGHT_INTENSITY_RADIUS_FACTOR,
                             LIGHT_RADIUS_INTENSITY_FACTOR / (current_light->intensity * 0.5f),
@@ -64,6 +65,8 @@ struct Selection {
                         ))
                         hit_light = current_light;
                 }
+            }
+
 
             if (hit_light) {
                 light = hit_light;

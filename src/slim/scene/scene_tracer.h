@@ -4,7 +4,6 @@
 #include "./mesh_tracer.h"
 
 struct SceneTracer {
-    SphereTracer light_tracer{};
     MeshTracer mesh_tracer{nullptr};
     u32 *stack{nullptr};
     Ray aux_ray;
@@ -97,34 +96,6 @@ struct SceneTracer {
         return closest_hit_geo;
     }
 
-    XPU bool hitLight(const Light &light, Ray &ray, RayHit &hit) {
-        vec3 inv_scale = 1.0f / light.transform.scale;
-        quat inv_rotation = light.transform.orientation.conjugate();
-        aux_ray.reset(inv_scale * (inv_rotation * (ray.origin - light.transform.position)),
-              inv_scale * (inv_rotation * ray.direction));
-
-        aux_ray.pixel_coords = ray.pixel_coords;
-        aux_ray.depth = ray.depth;
-        aux_ray.direction = aux_ray.direction.normalized();
-        vec3 internal_hit_position = inv_scale * (inv_rotation * ray.direction * hit.distance);
-        f32 hit_distance = (internal_hit_position - aux_ray.origin).length();
-
-        const bool found = light_tracer.hit(
-            {0.0f},
-            light.intensity * LIGHT_INTENSITY_RADIUS_FACTOR,
-            LIGHT_RADIUS_INTENSITY_FACTOR / light.intensity,
-            aux_ray.origin,
-            aux_ray.direction,
-            hit_distance
-        );
-        return found;
-
-        //if (found) {
-         //   internal_hit_position = aux_ray.at(light_tracer.t_near > 0 ? light_tracer.t_near : light_tracer.t_far);
-          //  hit.distance = ray.direction.length() * (light.transform.externPos(internal_hit_position) - ray.origin).length();
-        //}
-    }
-
     XPU Geometry* hitGeometries(const u32 *geometry_indices, u32 geo_count, const Scene &scene, f32 closest_distance, const Ray &ray, RayHit &hit, bool any_hit) {
         Geometry *geo, *hit_geo = nullptr;
         u8 visibility_flag = any_hit ? GEOMETRY_IS_SHADOWING : GEOMETRY_IS_VISIBLE;
@@ -144,7 +115,7 @@ struct SceneTracer {
                 if (aux_hit.distance < hit.distance) {
                     hit_geo = geo;
                     hit = aux_hit;
-                    hit.NdotRd = -(hit.normal.dot(aux_ray.direction));
+                    hit.NdotRd = fabsf(hit.normal.normalized().dot(aux_ray.direction));
                 }
             }
         }

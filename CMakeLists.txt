@@ -10,10 +10,17 @@ set(CMAKE_ARCHIVE_OUTPUT_DIRECTORY ${PROJECT_BINARY_DIR})
 # CUDA MUST be enabled here before OWL's embed_ptx macro is defined/called
 project(SlimOptix LANGUAGES CXX CUDA)
 
+# Embed file & line numbers into PTX/OptiX-IR for compute-sanitizer
+set(CMAKE_CUDA_FLAGS "${CMAKE_CUDA_FLAGS} -lineinfo")
+
 # iw - only include OWL if we build this sample standalone (if we build
 # it as part of the parent directory this will already be defined)
 if (NOT(TARGET owl::owl))
     add_subdirectory(submodules/owl builddir-owl EXCLUDE_FROM_ALL)
+endif()
+include(${CMAKE_CURRENT_LIST_DIR}/cmake/samplesCommon.cmake)
+if (NOT(TARGET miniScene))
+    add_subdirectory(submodules/miniScene builddir-miniScene EXCLUDE_FROM_ALL)
 endif()
 
 embed_optixir(
@@ -26,8 +33,12 @@ add_executable(SlimOptix WIN32 src/examples/SlimOptix.cu)
 target_link_libraries(SlimOptix PRIVATE
         owl::owl_static
         renderer_optix_optixir
+        miniScene
 )
-
+target_compile_definitions(SlimOptix
+        PRIVATE
+        # where to look for the default model(s)
+        -DSAMPLES_DATA_DIR=\"${SAMPLES_DATA_DIR}\")
 #project(02_Geometry)
 #add_executable(02_Geometry WIN32 src/examples/02_Geometry.cpp)
 #
@@ -53,7 +64,4 @@ project(obj2mesh)
 add_executable(obj2mesh src/obj2mesh.cpp)
 
 project(bmp2texture)
-add_executable(bmp2texture src/bmp2texture.cpp
-        src/slim/renderer/renderer_cuda.h
-        src/slim/renderer/optix_shared_host_device.h
-        src/slim/renderer/optix_host.h)
+add_executable(bmp2texture src/bmp2texture.cpp)

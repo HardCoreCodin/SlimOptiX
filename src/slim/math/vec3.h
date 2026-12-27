@@ -536,6 +536,18 @@ INLINE_XPU Color directionToColor(const vec3 &v) {
     };
 }
 
+INLINE_XPU Color fractionColor(const vec3& p) {
+    return {
+        p.x - floorf(p.x),
+        p.y - floorf(p.y),
+        p.z - floorf(p.z)
+    };
+}
+
+INLINE_XPU Color positionColor(const vec3& p) {
+    return (0.5f + 0.5f * (p / (1.0f + absolute(p)))).toColor();
+}
+
 INLINE_XPU vec3 colorToVec3(const Color &color) {
     return {color.r, color.g, color.b};
 }

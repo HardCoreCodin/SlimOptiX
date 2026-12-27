@@ -19,7 +19,7 @@ struct ExampleApp : SlimApp {
     bool cutout = false;
 
     // Viewport:
-    Camera camera{{-25 * DEG_TO_RAD, 0, 0}, {0, 7, -11}}, *cameras{&camera};
+    Camera camera{ {-25 * DEG_TO_RAD, 0, 0}, {0, 7, -11}}, *cameras{&camera};
     CameraRayProjection projection;
     Canvas canvas;
     Viewport viewport{canvas, &camera};
@@ -90,7 +90,7 @@ struct ExampleApp : SlimApp {
 
     SceneTracer scene_tracer{scene.counts.geometries, scene.mesh_stack_size};
     Selection selection{scene, scene_tracer, projection};
-    RayTracingRenderer renderer{scene, scene_tracer, projection, 5,
+    RayTracingRenderer renderer{scene, scene_tracer, camera, projection, 5,
                                 Cathedral_SkyboxColor,
                                 Cathedral_SkyboxRadiance,
                                 Cathedral_SkyboxIrradiance};
@@ -165,6 +165,9 @@ struct ExampleApp : SlimApp {
             if (key == '4') renderer.settings.render_mode = RenderMode_NormalMap;
             if (key == '5') renderer.settings.render_mode = RenderMode_MipLevel;
             if (key == '6') renderer.settings.render_mode = RenderMode_UVs;
+            if (key == '7') renderer.settings.render_mode = RenderMode_Positions;
+            if (key == '8') renderer.settings.render_mode = RenderMode_CameraPos;
+            if (key == '9') renderer.settings.render_mode = RenderMode_Albedo;
             const char* mode;
             switch (renderer.settings.render_mode) {
                 case RenderMode_Beauty:    mode = "Beauty"; break;
@@ -173,6 +176,9 @@ struct ExampleApp : SlimApp {
                 case RenderMode_NormalMap: mode = "Normal Maps"; break;
                 case RenderMode_MipLevel:  mode = "Mip Level"; break;
                 case RenderMode_UVs:       mode = "UVs"; break;
+                case RenderMode_Positions: mode = "Positions"; break;
+                case RenderMode_CameraPos: mode = "CameraPos"; break;
+                case RenderMode_Albedo   : mode = "Albedo"; break;
             }
             Mode.value.string = mode;
 

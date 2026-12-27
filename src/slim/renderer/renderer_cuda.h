@@ -36,9 +36,6 @@ __device__ void d_render(
     ray.pixel_coords.x = x;
     ray.pixel_coords.y = y;
 
-    hit.scaling_factor = 1.0f / sqrtf(projection.squared_distance_to_projection_plane +
-        vec2{x, -y}.scaleAdd(projection.sample_size, projection.C_start).squaredLength());
-
     renderPixel(settings, projection, *((Scene*)(&scene)), scene_tracer, surface, ray, hit,
                 projection.getRayDirectionAt(x, y), color, depth);
 

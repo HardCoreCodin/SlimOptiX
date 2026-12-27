@@ -1,5 +1,6 @@
 #pragma once
 
+#include "../math/vec2.h"
 #include "../math/mat3.h"
 
 
@@ -64,7 +65,8 @@ struct CameraRayProjection {
     f32 squared_distance_to_projection_plane;
     f32 sample_size;
 
-    INLINE_XPU f32 getDepthAt(vec3 &position) const { return (inverted_camera_rotation * (position - camera_position)).z; }
+    INLINE_XPU vec3 getInCameraSpace(vec3 &position) const { return inverted_camera_rotation * (position - camera_position); }
+    INLINE_XPU f32 getDepthAt(vec3 &position) const { return getInCameraSpace(position).z; }
     INLINE_XPU vec3 getRayDirectionAt(i32 x, i32 y) const { return start + down*y + right*x; }
 
     void reset(const Camera &camera, const Dimensions &dim, bool antialias) {
