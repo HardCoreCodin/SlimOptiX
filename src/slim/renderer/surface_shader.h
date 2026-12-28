@@ -78,9 +78,9 @@ struct SurfaceShader {
 
     INLINE_XPU void prepareForShading(Ray &ray, RayHit &hit, const CameraRayProjection& projection, const Material *materials, const Texture *textures) {
         // Finalize hit:
-        const vec2 &uv_repeat{materials[geometry->material_id].uv_repeat};
+        material = materials + geometry->material_id;
+        const vec2 &uv_repeat{material->uv_repeat};
         hit.uv *= uv_repeat;
-        if (hit.from_behind) hit.normal = -hit.normal;
 
         // Compute uvs and uv-coverage using Ray Cones:
         // Note: This is done while the hit is still in LOCAL space and using its LOCAL and PRE-NORMALIZED ray direction
@@ -105,21 +105,12 @@ struct SurfaceShader {
             abs((1.0f - hit.normal).dot(geometry->transform.scale))
         );
 
-        // Convert Ray Hit to world space, using the "t" value from the local-space ray_tracer:
-        hit.position = ray[hit.distance];
-        hit.normal = hit.Ng = geometry->transform.externDir(hit.normal); // Normalized
+        P = ray[hit.distance];
+        N = hit.from_behind ? -hit.Ng : hit.Ng;
 
-
-        material = materials + geometry->material_id;
         if (textures && material->hasNormalMap())
-            hit.normal = rotateNormal(
-                    hit.normal,
-                    sampleNormal(*material, hit, textures),
-                    material->normal_magnitude
-        );
+            N = rotateNormal(N, sampleNormal(*material, hit, textures), material->normal_magnitude);
 
-        P = hit.position;
-        N = hit.normal;
         R = RF = ray.direction.reflectedAround(N);
         V = -ray.direction;
         NdotV = clampedValue(N.dot(V));
@@ -300,13 +291,13 @@ struct SurfaceShader {
         const Material *materials,
         const Texture *textures = nullptr) {
         prepareForShading(ray, hit, projection, materials, textures);
-        const f32 depth = projection.getDepthAt(hit.position);
+        const f32 depth = projection.getDepthAt(P);
         switch (settings.render_mode) {
             case RenderMode_UVs      : return getColorByUV(hit.uv);
             case RenderMode_Depth    : return getColorByDistance(hit.distance);
-            case RenderMode_CameraPos: return fractionColor(projection.getInCameraSpace(hit.position));
-            case RenderMode_Positions: return positionColor(hit.position);
-            case RenderMode_Normals  : return directionToColor(hit.normal);
+            case RenderMode_CameraPos: return fractionColor(projection.getInCameraSpace(P));
+            case RenderMode_Positions: return positionColor(P);
+            case RenderMode_Normals  : return directionToColor(N);
             case RenderMode_NormalMap: return sampleNormal(*material, hit, textures);
             case RenderMode_MipLevel : return textures ? settings.mip_level_colors[textures[0].mipLevel(hit.uv_coverage)] : Grey;
             case RenderMode_Albedo   : return albedo_from_map;

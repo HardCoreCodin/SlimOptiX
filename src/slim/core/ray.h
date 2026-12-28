@@ -167,7 +167,6 @@ struct Ray {
         hit.normal.x = (f32)((i32)(side == BoxSide_Right) - (i32)(side == BoxSide_Left));
         hit.normal.y = (f32)((i32)(side == BoxSide_Top) - (i32)(side == BoxSide_Bottom));
         hit.normal.z = (f32)((i32)(side == BoxSide_Front) - (i32)(side == BoxSide_Back));
-//        if (hit.from_behind) hit.normal = -hit.normal;
 
         hit.uv_coverage = 0.25f;
 

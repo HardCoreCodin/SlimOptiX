@@ -39,7 +39,7 @@ INLINE_XPU void renderPixelBeauty(
                 current_color = surface.material->emission;
             } else {
                 surface.prepareForShading(ray, hit, projection, scene.materials, scene.textures);
-                if (depth_left == settings.max_depth) depth = projection.getDepthAt(hit.position);
+                if (depth_left == settings.max_depth) depth = projection.getDepthAt(surface.P);
 
                 // Point / Directional lights:
                 if (scene.lights && scene.counts.lights > 0) {
@@ -72,7 +72,7 @@ INLINE_XPU void renderPixelBeauty(
                     scene_tracer.aux_ray.depth++;
                     surface.F = schlickFresnel(clampedValue(surface.N.dot(surface.R)), surface.material->reflectivity);
                     next_throughput = surface.refracted ? (1.0f - surface.F) : surface.F;
-                    ray.reset(hit.position, surface.RF);
+                    ray.reset(surface.P, surface.RF);
                 } else depth_left = 0;
             }
         } else { // Miss:

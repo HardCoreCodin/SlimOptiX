@@ -35,7 +35,6 @@ OPTIX_CLOSEST_HIT_PROGRAM(GeometriesCH)()
         // Left-handed geometric normal (matches (v2 - v1) x_LH (v3 - v1))
         hit.Ng = (v3 - v1).cross(v2 - v1);
         hit.from_behind = !optixIsTriangleFrontFaceHit();
-        if (hit.from_behind) hit.Ng = -hit.Ng;
 
         const f32 area_of_parallelogram = hit.Ng.length();
         hit.Ng /= area_of_parallelogram;
@@ -77,6 +76,7 @@ OPTIX_CLOSEST_HIT_PROGRAM(GeometriesCH)()
     const vec3 object_ray_dir = optixTransformVectorFromWorldToObjectSpace(world_ray_dir);
     hit.NdotRd = fabsf(hit.Ng.dot(object_ray_dir));
     hit.Ng = optixTransformNormalFromObjectToWorldSpace(hit.normal);
+    hit.Ng = hit.Ng.normalized();
 }
 
 
@@ -99,15 +99,14 @@ OPTIX_RAYGEN_PROGRAM(renderFrame)()
 
     Color color{Black};
 
-    f32 hit_distance = CUDART_INF;
     Ray ray, shadow_ray;
     ray.pixel_coords.x = idx.x;
     ray.pixel_coords.y = idx.y;
     ray.reset(projection.camera_position, projection.getRayDirectionAt(idx.x, idx.y).normalized());
-    owl::Ray owlRay((owl::vec3f)ray.origin, (owl::vec3f)ray.direction, 0,hit_distance);
+    owl::Ray owlRay((owl::vec3f)ray.origin, (owl::vec3f)ray.direction, 0,CUDART_INF);
     SurfaceShader surface;
     LightTracer light_tracer{};
-    RayHit hit;
+    RayHit hit, shadow_hit;
 
     if (settings.render_mode == RenderMode_Beauty) {
         Color current_color, next_throughput, throughput = 1.0f;
@@ -119,9 +118,9 @@ OPTIX_RAYGEN_PROGRAM(renderFrame)()
 
             hit.id = (u32)(-1);
             hit.found = false;
+            hit.distance = CUDART_INF;
             owl::traceRay(world, owlRay, hit);
             if (hit.found) {
-                hit_distance = hit.distance;
                 surface.geometry = &geometries[hit.id];
                 surface.material = &materials[surface.geometry->material_id];
                 if (surface.material->isEmissive() && surface.geometry->type == GeometryType_Quad && !hit.from_behind) {
@@ -138,13 +137,11 @@ OPTIX_RAYGEN_PROGRAM(renderFrame)()
                             if (surface.isFacingLight(light)) {
                                 bool in_shadow = false;
                                 if (light.flags & Light_IsShadowing) {
-                                    shadow_ray.origin = surface.P;
-                                    shadow_ray.direction = surface.L;
-                                    shadow_ray.reset(shadow_ray.direction.scaleAdd(TRACE_OFFSET, shadow_ray.origin), shadow_ray.direction);
+                                    shadow_ray.reset(surface.L.scaleAdd(TRACE_OFFSET, surface.P), surface.L);
                                     owlRay = owl::Ray((owl::vec3f)shadow_ray.origin, (owl::vec3f)shadow_ray.direction, TRACE_OFFSET,surface.Ld);
-                                    hit.found = false;
-                                    owl::traceRay(world, owlRay, hit);
-                                    in_shadow = hit.found;
+                                    shadow_hit.found = false;
+                                    owl::traceRay(world, owlRay, shadow_hit);
+                                    in_shadow = shadow_hit.found;
                                 }
                                 if (!in_shadow)
                                     surface.shadeFromLight(light, current_color);
@@ -166,7 +163,7 @@ OPTIX_RAYGEN_PROGRAM(renderFrame)()
                         // scene_tracer.aux_ray.depth++;
                         surface.F = schlickFresnel(clampedValue(surface.N.dot(surface.R)), surface.material->reflectivity);
                         next_throughput = surface.refracted ? (1.0f - surface.F) : surface.F;
-                        ray.reset(surface.P, surface.RF);
+                        ray.reset(surface.RF.scaleAdd(TRACE_OFFSET, surface.P), surface.RF);
                         owlRay = owl::Ray((owl::vec3f)ray.origin, (owl::vec3f)ray.direction, TRACE_OFFSET,CUDART_INF);
                     } else depth_left = 0;
                 }
@@ -179,7 +176,7 @@ OPTIX_RAYGEN_PROGRAM(renderFrame)()
             if (lights && lights_count > 0) {
                 for (u32 i = 0; i < lights_count; i++) {
                     const Light& light{lights[i]};
-                    if (light_tracer.hitLight(light, ray, shadow_ray, hit_distance))
+                    if (light_tracer.hitLight(light, ray, shadow_ray, hit.distance))
                         current_color = light.color.scaleAdd(pow(light_tracer.integrateDensity(), 8.0f) * 4, current_color);
                 }
             }
@@ -230,7 +227,6 @@ OPTIX_INTERSECT_PROGRAM(CustomInters)()
         hit = test_hit;
         hit.found = true;
         hit.normal = hit.normal.normalized();
-        if (hit.from_behind) hit.normal = -hit.normal;
         optixReportIntersection(hit.distance, 0);
     }
 }

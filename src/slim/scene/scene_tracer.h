@@ -115,7 +115,9 @@ struct SceneTracer {
                 if (aux_hit.distance < hit.distance) {
                     hit_geo = geo;
                     hit = aux_hit;
-                    hit.NdotRd = fabsf(hit.normal.normalized().dot(aux_ray.direction));
+                    hit.normal = hit.normal.normalized();
+                    hit.NdotRd = fabsf(hit.normal.dot(aux_ray.direction));
+                    hit.Ng = geo->transform.externDir(hit.normal);
                 }
             }
         }
