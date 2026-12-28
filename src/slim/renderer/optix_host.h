@@ -156,7 +156,7 @@ struct OptiXRenderer {
         std::vector<u32> indices(max_triangle_count * 3);
         std::iota(indices.begin(), indices.end(), 0);
 
-        const bool flip_winding_order = false;
+        const bool flip_winding_order = true;
         for (u32 i = 0; i < scene.counts.meshes; i++) {
             const Mesh& mesh{scene.meshes[i]};
 

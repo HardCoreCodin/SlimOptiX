@@ -6,9 +6,6 @@
 __constant__ OptixGlobals optixLaunchParams;
 
 
-struct PerRayData {
-    RayHit hit;
-};
 
 OPTIX_CLOSEST_HIT_PROGRAM(GeometriesCH)()
 {
@@ -17,20 +14,12 @@ OPTIX_CLOSEST_HIT_PROGRAM(GeometriesCH)()
     if (idx.x >= dim.width) return;
     if (idx.y >= dim.height) return;
 
-    auto &prd = owl::getPRD<PerRayData>();
-
-    RayHit& hit{prd.hit};
-    prd.hit.id = optixGetInstanceId();
-    prd.hit.found = true;
-
-    vec3 Ng;
+    RayHit& hit = owl::getPRD<RayHit>();
+    hit.id = optixGetInstanceId();
+    hit.found = true;
 
     if (optixIsTriangleHit()) {
         const auto& geom = owl::getProgramData<GeomData>();
-
-        // Left-handed front-face winding (OptiX uses right-handed winding by default)
-        hit.from_behind = optixIsTriangleFrontFaceHit();
-
         const u32* indices = geom.indices[optixGetPrimitiveIndex()].ids;
 
         const u32 i1 = indices[0];
@@ -44,9 +33,12 @@ OPTIX_CLOSEST_HIT_PROGRAM(GeometriesCH)()
         hit.distance = optixGetRayTmax();
 
         // Left-handed geometric normal (matches (v2 - v1) x_LH (v3 - v1))
-        hit.normal = (v3 - v1).cross(v2 - v1);
-        const f32 area_of_parallelogram = hit.normal.length();
-        Ng = hit.normal / area_of_parallelogram;
+        hit.Ng = (v3 - v1).cross(v2 - v1);
+        hit.from_behind = !optixIsTriangleFrontFaceHit();
+        if (hit.from_behind) hit.Ng = -hit.Ng;
+
+        const f32 area_of_parallelogram = hit.Ng.length();
+        hit.Ng /= area_of_parallelogram;
 
         // OptiX barycentrics: .x = weight of v2, .y = weight of v3
         const vec2 barycentric_coords = optixGetTriangleBarycentrics();
@@ -61,7 +53,8 @@ OPTIX_CLOSEST_HIT_PROGRAM(GeometriesCH)()
             hit.normal.x = fast_mul_add(n3.x, a, fast_mul_add(n2.x, b, n1.x * c));
             hit.normal.y = fast_mul_add(n3.y, a, fast_mul_add(n2.y, b, n1.y * c));
             hit.normal.z = fast_mul_add(n3.z, a, fast_mul_add(n2.z, b, n1.z * c));
-        } else hit.normal = Ng;
+            hit.normal = hit.normal.normalized();
+        } else hit.normal = hit.Ng;
 
         if (geom.flags & GEOM_HAS_UVS) {
             const vec2 uv1 = geom.uvs[i1];
@@ -78,12 +71,14 @@ OPTIX_CLOSEST_HIT_PROGRAM(GeometriesCH)()
             hit.uv.x = 0.0f;
             hit.uv.y = 0.0f;
         }
-    } else Ng = hit.normal;
+    } else hit.Ng = hit.normal;
 
     const vec3 world_ray_dir  = optixGetWorldRayDirection();
     const vec3 object_ray_dir = optixTransformVectorFromWorldToObjectSpace(world_ray_dir);
-    hit.NdotRd = fabsf(Ng.dot(object_ray_dir));
+    hit.NdotRd = fabsf(hit.Ng.dot(object_ray_dir));
+    hit.Ng = optixTransformNormalFromObjectToWorldSpace(hit.normal);
 }
+
 
 OPTIX_RAYGEN_PROGRAM(renderFrame)()
 {
@@ -109,13 +104,10 @@ OPTIX_RAYGEN_PROGRAM(renderFrame)()
     ray.pixel_coords.x = idx.x;
     ray.pixel_coords.y = idx.y;
     ray.reset(projection.camera_position, projection.getRayDirectionAt(idx.x, idx.y).normalized());
-    owl::Ray owlRay((owl::vec3f)ray.origin, (owl::vec3f)ray.direction, TRACE_OFFSET,hit_distance);
-
-    LightTracer light_tracer{};
+    owl::Ray owlRay((owl::vec3f)ray.origin, (owl::vec3f)ray.direction, 0,hit_distance);
     SurfaceShader surface;
-    PerRayData prd;
-    RayHit& hit{prd.hit};
-    // RayHit shadow_hit;
+    LightTracer light_tracer{};
+    RayHit hit;
 
     if (settings.render_mode == RenderMode_Beauty) {
         Color current_color, next_throughput, throughput = 1.0f;
@@ -127,10 +119,10 @@ OPTIX_RAYGEN_PROGRAM(renderFrame)()
 
             hit.id = (u32)(-1);
             hit.found = false;
-            owl::traceRay(world, owlRay, prd);
+            owl::traceRay(world, owlRay, hit);
             if (hit.found) {
                 hit_distance = hit.distance;
-                surface.geometry = &geometries[prd.hit.id];
+                surface.geometry = &geometries[hit.id];
                 surface.material = &materials[surface.geometry->material_id];
                 if (surface.material->isEmissive() && surface.geometry->type == GeometryType_Quad && !hit.from_behind) {
                     depth_left = 0;
@@ -146,13 +138,12 @@ OPTIX_RAYGEN_PROGRAM(renderFrame)()
                             if (surface.isFacingLight(light)) {
                                 bool in_shadow = false;
                                 if (light.flags & Light_IsShadowing) {
-                                    // shadow_hit.distance = surface.Ld;
                                     shadow_ray.origin = surface.P;
                                     shadow_ray.direction = surface.L;
                                     shadow_ray.reset(shadow_ray.direction.scaleAdd(TRACE_OFFSET, shadow_ray.origin), shadow_ray.direction);
                                     owlRay = owl::Ray((owl::vec3f)shadow_ray.origin, (owl::vec3f)shadow_ray.direction, TRACE_OFFSET,surface.Ld);
                                     hit.found = false;
-                                    owl::traceRay(world, owlRay, prd);
+                                    owl::traceRay(world, owlRay, hit);
                                     in_shadow = hit.found;
                                 }
                                 if (!in_shadow)
@@ -201,10 +192,9 @@ OPTIX_RAYGEN_PROGRAM(renderFrame)()
     } else {
         hit.id = (u32)(-1);
         hit.found = false;
-        owl::traceRay(world, owlRay, prd);
+        owl::traceRay(world, owlRay, hit);
         if (hit.found) {
-            surface.geometry = &geometries[prd.hit.id];
-            surface.prepareForShading(ray, hit, projection, materials, textures);
+            surface.geometry = &geometries[hit.id];
             color = surface.shadePixelDebug(ray, hit, settings, projection, materials, textures);
         }
     }
@@ -217,9 +207,9 @@ OPTIX_INTERSECT_PROGRAM(CustomInters)()
 {
     const vec3 origin     = optixGetObjectRayOrigin();
     const vec3 direction  = optixGetObjectRayDirection();
-    auto &prd = owl::getPRD<PerRayData>();
 
-    prd.hit.found = false;
+    RayHit &hit = owl::getPRD<RayHit>();
+    hit.found = false;
 
     Ray ray;
     ray.reset(origin, direction);
@@ -237,9 +227,11 @@ OPTIX_INTERSECT_PROGRAM(CustomInters)()
     }
 
     if (found && test_hit.distance >= optixGetRayTmin() && test_hit.distance < optixGetRayTmax()) {
-        prd.hit = test_hit;
-        prd.hit.found = true;
-        optixReportIntersection(prd.hit.distance, 0);
+        hit = test_hit;
+        hit.found = true;
+        hit.normal = hit.normal.normalized();
+        if (hit.from_behind) hit.normal = -hit.normal;
+        optixReportIntersection(hit.distance, 0);
     }
 }
 
