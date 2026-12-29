@@ -68,6 +68,7 @@ struct CameraRayProjection {
     INLINE_XPU vec3 getInCameraSpace(vec3 &position) const { return inverted_camera_rotation * (position - camera_position); }
     INLINE_XPU f32 getDepthAt(vec3 &position) const { return getInCameraSpace(position).z; }
     INLINE_XPU vec3 getRayDirectionAt(i32 x, i32 y) const { return start + down*y + right*x; }
+    INLINE_XPU f32 getProjectedArea(vec2i pixel_coords) const { return squared_distance_to_projection_plane + vec2{pixel_coords.x, -pixel_coords.y}.scaleAdd(sample_size, C_start).squaredLength(); }
 
     void reset(const Camera &camera, const Dimensions &dim, bool antialias) {
         sample_size = antialias ? 0.5f : 1.0f;

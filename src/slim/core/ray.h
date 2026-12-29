@@ -14,6 +14,21 @@ struct RayHit {
     u32 id;
     bool from_behind = false;
     bool found = false;
+
+    INLINE_XPU void finalize(const vec3& scale, const vec2 uv_repeat, const f32 projected_area) {
+        // Compute uvs and uv-coverage using Ray Cones:
+        // Note: This is done while the hit is still in LOCAL space and using its LOCAL and PRE-NORMALIZED ray direction
+        cone_width = distance / sqrtf(projected_area);
+        cone_width *= cone_width;
+        cone_width *= cone_width;
+        uv_coverage *= cone_width / (
+            uv_repeat.x *
+            uv_repeat.y *
+            NdotRd *
+            abs((1.0f - normal).dot(scale))
+        );
+        uv *= uv_repeat;
+    }
 };
 
 struct Ray {

@@ -99,6 +99,7 @@ OPTIX_RAYGEN_PROGRAM(renderFrame)()
 
     Color color{Black};
 
+    RayHit hit, shadow_hit;
     Ray ray, shadow_ray;
     ray.pixel_coords.x = idx.x;
     ray.pixel_coords.y = idx.y;
@@ -106,7 +107,6 @@ OPTIX_RAYGEN_PROGRAM(renderFrame)()
     owl::Ray owlRay((owl::vec3f)ray.origin, (owl::vec3f)ray.direction, 0,CUDART_INF);
     SurfaceShader surface;
     LightTracer light_tracer{};
-    RayHit hit, shadow_hit;
 
     if (settings.render_mode == RenderMode_Beauty) {
         Color current_color, next_throughput, throughput = 1.0f;
@@ -121,13 +121,14 @@ OPTIX_RAYGEN_PROGRAM(renderFrame)()
             hit.distance = CUDART_INF;
             owl::traceRay(world, owlRay, hit);
             if (hit.found) {
-                surface.geometry = &geometries[hit.id];
-                surface.material = &materials[surface.geometry->material_id];
-                if (surface.material->isEmissive() && surface.geometry->type == GeometryType_Quad && !hit.from_behind) {
+                const Geometry& geometry{geometries[hit.id]};
+                const Material& material{materials[geometry.material_id]};
+                if (material.isEmissive() && geometry.type == GeometryType_Quad && !hit.from_behind) {
                     depth_left = 0;
-                    current_color = surface.material->emission;
+                    current_color = material.emission;
                 } else {
-                    surface.prepareForShading(ray, hit, projection, materials, textures);
+                    hit.finalize(geometry.transform.scale, material.uv_repeat, projection.getProjectedArea(ray.pixel_coords));
+                    surface.prepareForShading(material, ray, hit, textures);
                     // if (depth_left == settings.max_depth) depth = projection.getDepthAt(hit.position);
 
                     // Point / Directional lights:
@@ -144,7 +145,7 @@ OPTIX_RAYGEN_PROGRAM(renderFrame)()
                                     in_shadow = shadow_hit.found;
                                 }
                                 if (!in_shadow)
-                                    surface.shadeFromLight(light, current_color);
+                                    surface.shadeFromLight(material, light, current_color);
                             }
                         }
                     }
@@ -154,14 +155,14 @@ OPTIX_RAYGEN_PROGRAM(renderFrame)()
                         // surface.shadeFromEmissiveQuads(geometries, geometry_count, materials, current_color);
 
                     // Image Based Lighting:
-                    surface.shadeFromIBL(settings, textures, current_color);
+                    surface.shadeFromIBL(material, settings, textures, current_color);
 
-                    if ((surface.material->isReflective() ||
-                         surface.material->isRefractive()) &&
+                    if ((material.isReflective() ||
+                         material.isRefractive()) &&
                         --depth_left) {
                         ray.depth++;
                         // scene_tracer.aux_ray.depth++;
-                        surface.F = schlickFresnel(clampedValue(surface.N.dot(surface.R)), surface.material->reflectivity);
+                        surface.F = schlickFresnel(clampedValue(surface.N.dot(surface.R)), material.reflectivity);
                         next_throughput = surface.refracted ? (1.0f - surface.F) : surface.F;
                         ray.reset(surface.RF.scaleAdd(TRACE_OFFSET, surface.P), surface.RF);
                         owlRay = owl::Ray((owl::vec3f)ray.origin, (owl::vec3f)ray.direction, TRACE_OFFSET,CUDART_INF);
@@ -191,8 +192,9 @@ OPTIX_RAYGEN_PROGRAM(renderFrame)()
         hit.found = false;
         owl::traceRay(world, owlRay, hit);
         if (hit.found) {
-            surface.geometry = &geometries[hit.id];
-            color = surface.shadePixelDebug(ray, hit, settings, projection, materials, textures);
+            const Geometry& geometry{geometries[hit.id]};
+            const Material& material{materials[geometry.material_id]};
+            color = surface.shadePixelDebug(ray, hit, geometry, material, settings, projection, textures);
         }
     }
 

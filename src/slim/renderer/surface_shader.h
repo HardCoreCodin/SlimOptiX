@@ -49,21 +49,17 @@ INLINE_XPU Color sampleSkyboxIrradiance(const vec3& dir, const RayTracerSettings
 
 
 struct SurfaceShader {
-    const Geometry *geometry = nullptr;
-    const Material *material = nullptr;
     Color F, albedo_from_map, Fs, Fd;
-    Ray shadow_ray;
-    RayHit shadow_hit;
     vec3 P, N, V, L, R, RF, H, emissive_quad_vertices[4];
     f32 Ld, Ld2, NdotL, NdotV, NdotH, HdotL, IOR;
     bool refracted = false;
 
-    INLINE_XPU void shadeFromLight(const Light &light, Color &color) {
-        radianceFraction();
+    INLINE_XPU void shadeFromLight(const Material& material, const Light &light, Color &color) {
+        radianceFraction(material);
         color = (Fs + Fd).mulAdd(light.color * (NdotL * light.intensity / Ld2), color);
     }
 
-    INLINE_XPU void shadeFromIBL(const RayTracerSettings& settings, const Texture* textures, Color& color) {
+    INLINE_XPU void shadeFromIBL(const Material &material, const RayTracerSettings& settings, const Texture* textures, Color& color) {
         if (settings.skybox_irradiance_texture_id < 0 ||
             settings.skybox_radiance_texture_id < 0)
             return;
@@ -72,53 +68,25 @@ struct SurfaceShader {
         NdotL = 1.0f;
         Color D{sampleSkyboxRadiance(N, settings, textures)};
         Color S{sampleSkyboxIrradiance(R, settings, textures)};
-        radianceFraction();
+        radianceFraction(material);
         color = D.mulAdd(Fd, Fs.mulAdd(S, color));
     }
 
-    INLINE_XPU void prepareForShading(Ray &ray, RayHit &hit, const CameraRayProjection& projection, const Material *materials, const Texture *textures) {
-        // Finalize hit:
-        material = materials + geometry->material_id;
-        const vec2 &uv_repeat{material->uv_repeat};
-        hit.uv *= uv_repeat;
-
-        // Compute uvs and uv-coverage using Ray Cones:
-        // Note: This is done while the hit is still in LOCAL space and using its LOCAL and PRE-NORMALIZED ray direction
-        hit.cone_width = hit.distance / (
-            sqrtf(
-                projection.squared_distance_to_projection_plane +
-                    vec2{
-                        ray.pixel_coords.x,
-                        -ray.pixel_coords.y
-                    }.scaleAdd(
-                        projection.sample_size,
-                        projection.C_start
-                    ).squaredLength()
-            )
-        );
-        hit.cone_width *= hit.cone_width;
-        hit.cone_width *= hit.cone_width;
-        hit.uv_coverage *= hit.cone_width / (
-            uv_repeat.x *
-            uv_repeat.y *
-            hit.NdotRd *
-            abs((1.0f - hit.normal).dot(geometry->transform.scale))
-        );
-
+    INLINE_XPU void prepareForShading(const Material& material, Ray &ray, RayHit &hit, const Texture *textures) {
         P = ray[hit.distance];
         N = hit.from_behind ? -hit.Ng : hit.Ng;
 
-        if (textures && material->hasNormalMap())
-            N = rotateNormal(N, sampleNormal(*material, hit, textures), material->normal_magnitude);
+        if (textures && material.hasNormalMap())
+            N = rotateNormal(N, sampleNormal(material, hit, textures), material.normal_magnitude);
 
         R = RF = ray.direction.reflectedAround(N);
         V = -ray.direction;
         NdotV = clampedValue(N.dot(V));
-        albedo_from_map = (textures && material->hasAlbedoMap()) ? sampleAlbedo(*material, hit, textures) : White;
+        albedo_from_map = (textures && material.hasAlbedoMap()) ? sampleAlbedo(material, hit, textures) : White;
 
-        refracted = material->isRefractive();
+        refracted = material.isRefractive();
         if (refracted) {
-            IOR = hit.from_behind ? (material->IOR / IOR_AIR) : (IOR_AIR / material->IOR);
+            IOR = hit.from_behind ? (material.IOR / IOR_AIR) : (IOR_AIR / material.IOR);
             f32 c = IOR*IOR * (1.0f - (NdotV * NdotV));
             refracted = c < 1.0f;
             if (refracted)
@@ -126,11 +94,11 @@ struct SurfaceShader {
         }
     }
 
-    INLINE_XPU void radianceFraction() {
+    INLINE_XPU void radianceFraction(const Material& material) {
         Fs = Black;
-        Fd = material->albedo * albedo_from_map;
-        if (material->brdf == BRDF_CookTorrance) {
-            Fd *= (1.0f - material->metalness) * ONE_OVER_PI;
+        Fd = material.albedo * albedo_from_map;
+        if (material.brdf == BRDF_CookTorrance) {
+            Fd *= (1.0f - material.metalness) * ONE_OVER_PI;
 
             if (NdotV > 0.0f) { // TODO: This should not be necessary to check for, because rays would miss in that scenario so the code should never even get to this point - and yet it seems like it does.
                 // If the viewing direction is perpendicular to the normal, no light can reflect
@@ -138,20 +106,20 @@ struct SurfaceShader {
 
                 // If roughness is 0 then the NDF (and hence the entire brdf) evaluates to 0
                 // Otherwise, a negative roughness makes no sense logically and would be a user-error
-                if (material->roughness > 0.0f) {
+                if (material.roughness > 0.0f) {
                     H = (L + V).normalized();
                     NdotH = clampedValue(N.dot(H));
                     HdotL = clampedValue(H.dot(L));
-                    Fs = cookTorrance(material->roughness, NdotL, NdotV, HdotL, NdotH, material->reflectivity, F);
+                    Fs = cookTorrance(material.roughness, NdotL, NdotV, HdotL, NdotH, material.reflectivity, F);
                     Fd *= 1.0f - F;
                 }
             }
         } else {
-            Fd *= material->roughness * ONE_OVER_PI;
+            Fd *= material.roughness * ONE_OVER_PI;
 
-            if (material->brdf != BRDF_Lambert) {
+            if (material.brdf != BRDF_Lambert) {
                 f32 specular_factor, exponent;
-                if (material->brdf == BRDF_Phong) {
+                if (material.brdf == BRDF_Phong) {
                     exponent = 4.0f;
                     specular_factor = clampedValue(R.dot(L));
                 } else {
@@ -159,7 +127,7 @@ struct SurfaceShader {
                     specular_factor = clampedValue(N.dot((L + V).normalized()));;
                 }
                 if (specular_factor > 0.0f)
-                    Fs = material->reflectivity * (powf(specular_factor, exponent) * (1.0f - material->roughness));
+                    Fs = material.reflectivity * (powf(specular_factor, exponent) * (1.0f - material.roughness));
             }
         }
     }
@@ -205,7 +173,7 @@ struct SurfaceShader {
         };
     }
 
-    INLINE_XPU bool shadeFromEmissiveQuads(const Geometry* geometries, u32 geometry_count, const Material* materials, Color &color) {
+    INLINE_XPU bool shadeFromEmissiveQuads(const Material& material, Ray& ray, RayHit& hit, const Geometry *geometry, const Geometry* geometries, u32 geometry_count, const Material* materials, Color &color) {
         bool found = false;
 
         vec3 Ro;
@@ -231,10 +199,10 @@ struct SurfaceShader {
             L *= Ld_rcp;
             NdotL *= Ld_rcp;
             Ro = L.scaleAdd(TRACE_OFFSET, P);
-            shadow_ray.localize(Ro, L, *xform);
-            shadow_hit.distance = INFINITY;
-            shadow_ray.direction = shadow_ray.direction.normalized();
-            if (shadow_ray.hitsDefaultQuad(shadow_hit, emissive_quad->flags & GEOMETRY_IS_TRANSPARENT))
+            ray.localize(Ro, L, *xform);
+            hit.distance = INFINITY;
+            ray.direction = ray.direction.normalized();
+            if (ray.hitsDefaultQuad(hit, emissive_quad->flags & GEOMETRY_IS_TRANSPARENT))
                 found = true;
 
             f32 emission_intensity = N.dot(getAreaLightVector(*xform));
@@ -256,25 +224,25 @@ struct SurfaceShader {
                         shadowing_geo == geometry)
                         continue;
 
-                    shadow_ray.localize(Ro, L, shadowing_geo->transform);
-                    shadow_hit.distance = INFINITY;
-                    shadow_ray.direction = shadow_ray.direction.normalized();
+                    ray.localize(Ro, L, shadowing_geo->transform);
+                    hit.distance = INFINITY;
+                    ray.direction = ray.direction.normalized();
                     f32 d = 1.0f;
                     if (shadowing_geo->type == GeometryType_Sphere) {
-                        if (shadow_ray.hitsDefaultSphere(shadow_hit, shadowing_geo->flags & GEOMETRY_IS_TRANSPARENT, &sphere_squared_distance_To_center)) {
+                        if (ray.hitsDefaultSphere(hit, shadowing_geo->flags & GEOMETRY_IS_TRANSPARENT, &sphere_squared_distance_To_center)) {
                             d -= (1.0f - sqrtf(sphere_squared_distance_To_center)) /
-                                 (shadow_hit.distance * emission_intensity * 3.0f);
+                                 (hit.distance * emission_intensity * 3.0f);
                         }
                     } else if (shadowing_geo->type == GeometryType_Quad) {
-                        if (shadow_ray.hitsDefaultQuad(shadow_hit, shadowing_geo->flags & GEOMETRY_IS_TRANSPARENT))
-                            d -= 3.0f * (1.0f - Max(abs(shadow_hit.position.x), abs(shadow_hit.position.z))) /
-                                (shadow_hit.distance * emission_intensity);
+                        if (ray.hitsDefaultQuad(hit, shadowing_geo->flags & GEOMETRY_IS_TRANSPARENT))
+                            d -= 3.0f * (1.0f - Max(abs(hit.position.x), abs(hit.position.z))) /
+                                (hit.distance * emission_intensity);
                     }
                     shaded_light = Min(shaded_light, d);
                 }
 
                 if (shaded_light > 0.0f) {
-                    radianceFraction();
+                    radianceFraction(material);
                     color = (Fd + Fs).mulAdd(materials[emissive_quad->material_id].emission * (emission_intensity * shaded_light * 7.0f), color);
                 }
             }
@@ -286,11 +254,13 @@ struct SurfaceShader {
     INLINE_XPU Color shadePixelDebug(
         Ray& ray,
         RayHit &hit,
+        const Geometry &geometry,
+        const Material &material,
         const RayTracerSettings &settings,
         const CameraRayProjection &projection,
-        const Material *materials,
-        const Texture *textures = nullptr) {
-        prepareForShading(ray, hit, projection, materials, textures);
+        const Texture *textures) {
+        hit.finalize(geometry.transform.scale, material.uv_repeat, projection.getProjectedArea(ray.pixel_coords));
+        prepareForShading(material, ray, hit, textures);
         const f32 depth = projection.getDepthAt(P);
         switch (settings.render_mode) {
             case RenderMode_UVs      : return getColorByUV(hit.uv);
@@ -298,7 +268,7 @@ struct SurfaceShader {
             case RenderMode_CameraPos: return fractionColor(projection.getInCameraSpace(P));
             case RenderMode_Positions: return positionColor(P);
             case RenderMode_Normals  : return directionToColor(N);
-            case RenderMode_NormalMap: return sampleNormal(*material, hit, textures);
+            case RenderMode_NormalMap: return sampleNormal(material, hit, textures);
             case RenderMode_MipLevel : return textures ? settings.mip_level_colors[textures[0].mipLevel(hit.uv_coverage)] : Grey;
             case RenderMode_Albedo   : return albedo_from_map;
             default: break;
