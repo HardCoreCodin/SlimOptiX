@@ -13,6 +13,8 @@ struct Transform {
     INLINE_XPU vec3 externDir(const vec3 &dir) const { return _rotate(_scale(dir)).normalized(); }
     INLINE_XPU vec3 internDir(const vec3 &dir) const { return _unscale(_unrotate(dir)).normalized(); }
 
+    INLINE_XPU vec3 externNormal(const vec3 &dir) const { return _rotate(_unscale(dir)).normalized(); }
+
     INLINE_XPU AABB internAABB(const AABB &aabb) const {
         vec3 pos, min{+INFINITY}, max{-INFINITY};
 

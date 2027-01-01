@@ -14,17 +14,6 @@ __device__ void d_render(
     u32* content,
     i32 x,
     i32 y) {
-    // compute rgba values for a simple test pattern
-    // uint32_t r = x & 0xff;
-    // uint32_t g = y & 0xff;
-    // uint32_t b = (x + y) & 0xff;
-    // uint32_t a = 0xff;
-    //
-    // render_data.content[render_data.dim.width * y + x]
-    //   = (r << 0)
-    //   | (g << 8)
-    //   | (b << 16)
-    //   | (a << 24);
 
     u32 scene_stack[SCENE_BVH_STACK_SIZE], mesh_stack[MESH_BVH_STACK_SIZE];
     SceneTracer scene_tracer{scene_stack, mesh_stack};

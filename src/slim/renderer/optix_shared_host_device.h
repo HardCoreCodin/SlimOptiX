@@ -35,9 +35,6 @@ struct GeomData {
     vec3 *vertices;
     vec3 *normals;
     vec2 *uvs;
-    // Color color;
-    // u32 vertex_count;
-    // u32 index_count;
     GeometryType type;
     u8 flags;
 };

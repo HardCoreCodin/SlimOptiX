@@ -1,10 +1,10 @@
 #include <owl/owl_device.h>
 
 #include "optix_shared_host_device.h"
-#include "./surface_shader.h"
 
 __constant__ OptixGlobals optixLaunchParams;
 
+#include "./ray_tracer.h"
 
 
 OPTIX_CLOSEST_HIT_PROGRAM(GeometriesCH)()
@@ -87,116 +87,28 @@ OPTIX_RAYGEN_PROGRAM(renderFrame)()
     if (idx.x >= dim.width) return;
     if (idx.y >= dim.height) return;
 
-    const CameraRayProjection& projection{optixLaunchParams.render_data.projection};
-    const RayTracerSettings& settings{optixLaunchParams.render_data.settings};
-    const Geometry* geometries{optixLaunchParams.geometries};
-    const Texture* textures{optixLaunchParams.textures};
-    const Material* materials{optixLaunchParams.materials};
-    const Light* lights{optixLaunchParams.lights};
+    CameraRayProjection& projection{optixLaunchParams.render_data.projection};
+    RayTracerSettings& settings{optixLaunchParams.render_data.settings};
+    Geometry* geometries{optixLaunchParams.geometries};
+    Texture* textures{optixLaunchParams.textures};
+    Material* materials{optixLaunchParams.materials};
+    Light* lights{optixLaunchParams.lights};
     auto& world{optixLaunchParams.world};
-    // const u32 geometry_count = optixLaunchParams.render_data.scene_counts.geometries;
-    const u32 lights_count = optixLaunchParams.render_data.scene_counts.lights;
 
-    Color color{Black};
+    SceneCountsData & counts{optixLaunchParams.render_data.scene_counts};
+    const u8 scene_flags = 0;
 
-    RayHit hit, shadow_hit;
-    Ray ray, shadow_ray;
+    RayHit hit;
+    Ray ray;
     ray.pixel_coords.x = idx.x;
     ray.pixel_coords.y = idx.y;
-    ray.reset(projection.camera_position, projection.getRayDirectionAt(idx.x, idx.y).normalized());
-    owl::Ray owlRay((owl::vec3f)ray.origin, (owl::vec3f)ray.direction, 0,CUDART_INF);
+    const vec3 direction = projection.getRayDirectionAt(idx.x, idx.y);
+
+    Color color{Black};
+    f32 depth = 0.0f;
     SurfaceShader surface;
-    LightTracer light_tracer{};
 
-    if (settings.render_mode == RenderMode_Beauty) {
-        Color current_color, next_throughput, throughput = 1.0f;
-        u32 depth_left = settings.max_depth;
-        ray.depth = 1;
-
-        while (depth_left) {
-            current_color = Black;
-
-            hit.id = (u32)(-1);
-            hit.found = false;
-            hit.distance = CUDART_INF;
-            owl::traceRay(world, owlRay, hit);
-            if (hit.found) {
-                const Geometry& geometry{geometries[hit.id]};
-                const Material& material{materials[geometry.material_id]};
-                if (material.isEmissive() && geometry.type == GeometryType_Quad && !hit.from_behind) {
-                    depth_left = 0;
-                    current_color = material.emission;
-                } else {
-                    hit.finalize(geometry.transform.scale, material.uv_repeat, projection.getProjectedArea(ray.pixel_coords));
-                    surface.prepareForShading(material, ray, hit, textures);
-                    // if (depth_left == settings.max_depth) depth = projection.getDepthAt(hit.position);
-
-                    // Point / Directional lights:
-                    if (lights && lights_count > 0) {
-                        for (u32 i = 0; i < lights_count; i++) {
-                            const Light& light{lights[i]};
-                            if (surface.isFacingLight(light)) {
-                                bool in_shadow = false;
-                                if (light.flags & Light_IsShadowing) {
-                                    shadow_ray.reset(surface.L.scaleAdd(TRACE_OFFSET, surface.P), surface.L);
-                                    owlRay = owl::Ray((owl::vec3f)shadow_ray.origin, (owl::vec3f)shadow_ray.direction, TRACE_OFFSET,surface.Ld);
-                                    shadow_hit.found = false;
-                                    owl::traceRay(world, owlRay, shadow_hit);
-                                    in_shadow = shadow_hit.found;
-                                }
-                                if (!in_shadow)
-                                    surface.shadeFromLight(material, light, current_color);
-                            }
-                        }
-                    }
-
-                    // Area Lights:
-                    // if (scene.flags & SCENE_HAD_EMISSIVE_QUADS)
-                        // surface.shadeFromEmissiveQuads(geometries, geometry_count, materials, current_color);
-
-                    // Image Based Lighting:
-                    surface.shadeFromIBL(material, settings, textures, current_color);
-
-                    if ((material.isReflective() ||
-                         material.isRefractive()) &&
-                        --depth_left) {
-                        ray.depth++;
-                        // scene_tracer.aux_ray.depth++;
-                        surface.F = schlickFresnel(clampedValue(surface.N.dot(surface.R)), material.reflectivity);
-                        next_throughput = surface.refracted ? (1.0f - surface.F) : surface.F;
-                        ray.reset(surface.RF.scaleAdd(TRACE_OFFSET, surface.P), surface.RF);
-                        owlRay = owl::Ray((owl::vec3f)ray.origin, (owl::vec3f)ray.direction, TRACE_OFFSET,CUDART_INF);
-                    } else depth_left = 0;
-                }
-            } else { // Miss:
-                depth_left = 0;
-                if (settings.skybox_color_texture_id >= 0)
-                    current_color = sampleSkyboxColor(ray.direction, settings, textures);
-            }
-
-            if (lights && lights_count > 0) {
-                for (u32 i = 0; i < lights_count; i++) {
-                    const Light& light{lights[i]};
-                    if (light_tracer.hitLight(light, ray, shadow_ray, hit.distance))
-                        current_color = light.color.scaleAdd(pow(light_tracer.integrateDensity(), 8.0f) * 4, current_color);
-                }
-            }
-
-            color = current_color.mulAdd(throughput, color);
-            throughput *= next_throughput;
-        }
-
-        color.applyToneMapping();
-    } else {
-        hit.id = (u32)(-1);
-        hit.found = false;
-        owl::traceRay(world, owlRay, hit);
-        if (hit.found) {
-            const Geometry& geometry{geometries[hit.id]};
-            const Material& material{materials[geometry.material_id]};
-            color = surface.shadePixelDebug(ray, hit, geometry, material, settings, projection, textures);
-        }
-    }
+    renderPixel(settings, projection, counts, geometries, materials, textures, lights, world, scene_flags, surface, ray, hit, direction, color, depth);
 
     optixLaunchParams.render_data.content[dim.width * idx.y + idx.x] = color.toByteColor().value;
 }

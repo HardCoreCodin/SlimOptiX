@@ -131,6 +131,7 @@ struct Material {
     INLINE_XPU bool isEmissive() const { return flags & MATERIAL_IS_EMISSIVE; }
     INLINE_XPU bool isReflective() const { return flags & MATERIAL_IS_REFLECTIVE; }
     INLINE_XPU bool isRefractive() const { return flags & MATERIAL_IS_REFRACTIVE; }
+    INLINE_XPU bool hasMedium() const { return flags & MATERIAL_HAS_MEDIUM; }
     INLINE_XPU bool isTextured() const { return texture_count && (flags & (MATERIAL_HAS_ALBEDO_MAP | MATERIAL_HAS_NORMAL_MAP)); }
     INLINE_XPU bool hasAlbedoMap() const { return texture_count && (flags & MATERIAL_HAS_ALBEDO_MAP); }
     INLINE_XPU bool hasNormalMap() const { return texture_count && (flags & MATERIAL_HAS_NORMAL_MAP); }

@@ -634,6 +634,14 @@ struct Color {
         b = toneMappedBaked(b);
     }
 
+    INLINE_XPU Color exp(f32 exponent) const {
+        return {
+            expf(r * exponent),
+            expf(g * exponent),
+            expf(b * exponent)
+        };
+    }
+
     INLINE_XPU void applyGamma(f32 gamma = 2.2f) {
         r = powf(r, gamma);
         g = powf(g, gamma);

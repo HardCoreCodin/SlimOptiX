@@ -59,7 +59,7 @@ struct SurfaceShader {
         color = (Fs + Fd).mulAdd(light.color * (NdotL * light.intensity / Ld2), color);
     }
 
-    INLINE_XPU void shadeFromIBL(const Material &material, const RayTracerSettings& settings, const Texture* textures, Color& color) {
+    INLINE_XPU void shadeFromIBL(const Material &material, const RayTracerSettings& settings, const Texture* textures, Color& color, const Color factor = White) {
         if (settings.skybox_irradiance_texture_id < 0 ||
             settings.skybox_radiance_texture_id < 0)
             return;
@@ -69,7 +69,7 @@ struct SurfaceShader {
         Color D{sampleSkyboxRadiance(N, settings, textures)};
         Color S{sampleSkyboxIrradiance(R, settings, textures)};
         radianceFraction(material);
-        color = D.mulAdd(Fd, Fs.mulAdd(S, color));
+        color = D.mulAdd(Fd * factor, Fs.mulAdd(S * factor, color));
     }
 
     INLINE_XPU void prepareForShading(const Material& material, Ray &ray, RayHit &hit, const Texture *textures) {
@@ -84,7 +84,7 @@ struct SurfaceShader {
         NdotV = clampedValue(N.dot(V));
         albedo_from_map = (textures && material.hasAlbedoMap()) ? sampleAlbedo(material, hit, textures) : White;
 
-        refracted = material.isRefractive();
+        refracted = material.isRefractive() || material.hasMedium();
         if (refracted) {
             IOR = hit.from_behind ? (material.IOR / IOR_AIR) : (IOR_AIR / material.IOR);
             f32 c = IOR*IOR * (1.0f - (NdotV * NdotV));

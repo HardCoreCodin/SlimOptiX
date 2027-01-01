@@ -20,7 +20,6 @@ struct SceneCounts : SceneCountsData {
          SceneCountsData{geometries, cameras, lights, materials, textures, meshes, grids, boxes, tets, quads, curves} {}
 };
 
-#define SCENE_HAD_EMISSIVE_QUADS 1
 
 struct SceneIO {
     String file_path;

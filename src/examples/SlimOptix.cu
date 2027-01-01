@@ -53,10 +53,11 @@ struct ExampleApp : SlimApp {
     };
     Material glass_material {
         0.05f,0.25f,
-        MATERIAL_IS_REFRACTIVE,
+        // MATERIAL_IS_REFRACTIVE |
+            MATERIAL_HAS_MEDIUM,
         0,{},
         BRDF_CookTorrance, 1.0f, 1.0f, 0.0f,
-        IOR_GLASS, F0_Glass_Low
+        1.2f, F0_Glass_Low
     };
     Material *materials{&floor_material};
 
@@ -78,10 +79,10 @@ struct ExampleApp : SlimApp {
 //                    GeometryType_Sphere, Mirror};
 //    Geometry monkey{{rot,{6, 4.5, 2}, 0.4f},
 //                    GeometryType_Mesh, Glass,      Monkey};
-    Geometry dragon{{{},{-12, 2, -3}},
-                    GeometryType_Mesh, Glass,      Dragon};
-    Geometry dog   {{rot,{4, 2.1f, 3}, 0.8f},
-                    GeometryType_Mesh, DogMaterial,   Dog};
+    Geometry dog{{{},{-12, 2, -3}},
+                    GeometryType_Mesh, DogMaterial,      Dog};
+    Geometry dragon   {{rot,{4, 2.1f, 3}, 0.8f},
+                    GeometryType_Mesh, Glass,   Dragon};
     Geometry *geometries{&floor};
 
     Scene scene{{3,1,3,
@@ -108,9 +109,9 @@ struct ExampleApp : SlimApp {
     HUDLine Bounces{  "Bounces  : "};
     HUD hud{{10}, &FPS};
 
-    ExampleApp(){
-        renderer.settings.render_mode = RenderMode_NormalMap;
-    }
+    // ExampleApp(){
+    //     renderer.settings.render_mode = RenderMode_NormalMap;
+    // }
     void OnUpdate(f32 delta_time) override {
         projection.reset(camera, canvas.dimensions, canvas.antialias == SSAA);
 

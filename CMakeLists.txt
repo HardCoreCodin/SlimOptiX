@@ -37,6 +37,7 @@ target_link_libraries(SlimOptix PRIVATE
 )
 target_compile_definitions(SlimOptix
         PRIVATE
+        -DNON_OPTIX,
         # where to look for the default model(s)
         -DSAMPLES_DATA_DIR=\"${SAMPLES_DATA_DIR}\")
 #project(02_Geometry)
