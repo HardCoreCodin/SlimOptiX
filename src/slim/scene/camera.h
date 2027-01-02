@@ -62,17 +62,23 @@ struct CameraRayProjection {
     mat3 inverted_camera_rotation;
     vec3 start, right, down, camera_position;
     vec2 C_start;
-    f32 squared_distance_to_projection_plane;
+    // f32 squared_distance_to_projection_plane;
     f32 sample_size;
 
     INLINE_XPU vec3 getInCameraSpace(vec3 &position) const { return inverted_camera_rotation * (position - camera_position); }
     INLINE_XPU f32 getDepthAt(vec3 &position) const { return getInCameraSpace(position).z; }
     INLINE_XPU vec3 getRayDirectionAt(i32 x, i32 y) const { return start + down*y + right*x; }
-    INLINE_XPU f32 getProjectedArea(vec2i pixel_coords) const { return squared_distance_to_projection_plane + vec2{pixel_coords.x, -pixel_coords.y}.scaleAdd(sample_size, C_start).squaredLength(); }
+    // INLINE_XPU f32 getProjectedArea(vec2i pixel_coords) const {
+    //     return squared_distance_to_projection_plane + vec2{pixel_coords.x, -pixel_coords.y}.scaleAdd(sample_size, C_start).squaredLength();
+    // }
+    // INLINE_XPU f32 getProjectedPixelCoverage(const vec2i pixel_coords, const vec3& hit_position, const f32 hit_distance, const f32 one_over_distance_to_pixel_center) const {
+    //     const vec3 adjacent_position = getRayDirectionAt(pixel_coords.x + 1, pixel_coords.y) * hit_distance;
+    //     return (camera_position + getRayDirectionAt(pixel_coords.x + 1, pixel_coords.y) * (hit_distance * one_over_distance_to_pixel_center) - hit_position).squaredLength();
+    // }
 
     void reset(const Camera &camera, const Dimensions &dim, bool antialias) {
         sample_size = antialias ? 0.5f : 1.0f;
-        squared_distance_to_projection_plane = dim.h_height * camera.focal_length;
+        // squared_distance_to_projection_plane = dim.h_height * camera.focal_length;
         C_start.x = (sample_size * 0.5f) - dim.h_width;
         C_start.y = dim.h_height - (sample_size * 0.5f);
 
@@ -82,7 +88,7 @@ struct CameraRayProjection {
         right = camera.orientation.X * sample_size;
         start = camera.orientation.X * C_start.x +
                 camera.orientation.Y * C_start.y +
-                camera.orientation.Z * squared_distance_to_projection_plane;
-        squared_distance_to_projection_plane *= squared_distance_to_projection_plane;
+                camera.orientation.Z * dim.h_height * camera.focal_length;
+        // squared_distance_to_projection_plane *= squared_distance_to_projection_plane;
     }
 };

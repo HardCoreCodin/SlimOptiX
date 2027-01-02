@@ -54,10 +54,10 @@ struct ExampleApp : SlimApp {
     Material glass_material {
         0.05f,0.25f,
         // MATERIAL_IS_REFRACTIVE |
-            MATERIAL_HAS_MEDIUM,
+             MATERIAL_HAS_MEDIUM,
         0,{},
         BRDF_CookTorrance, 1.0f, 1.0f, 0.0f,
-        1.2f, F0_Glass_Low
+        IOR_AIR, F0_Glass_Low, Color{BrightCyan}// * 0.01f
     };
     Material *materials{&floor_material};
 

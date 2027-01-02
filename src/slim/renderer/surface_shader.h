@@ -1,8 +1,6 @@
 #pragma once
 
-#include "../core/ray.h"
-#include "../core/texture.h"
-#include "../scene/material.h"
+#include "./ray_tracer_base.h"
 
 
 INLINE_XPU Color sample(const Material &material, u8 slot, const Texture *textures, vec2 uv, f32 uv_coverage) {
@@ -50,14 +48,9 @@ INLINE_XPU Color sampleSkyboxIrradiance(const vec3& dir, const RayTracerSettings
 
 struct SurfaceShader {
     Color F, albedo_from_map, Fs, Fd;
-    vec3 P, N, V, L, R, RF, H, emissive_quad_vertices[4];
+    vec3 P, N, V, L, R, RF, H, prior_P, emissive_quad_vertices[4];
     f32 Ld, Ld2, NdotL, NdotV, NdotH, HdotL, IOR;
     bool refracted = false;
-
-    INLINE_XPU void shadeFromLight(const Material& material, const Light &light, Color &color) {
-        radianceFraction(material);
-        color = (Fs + Fd).mulAdd(light.color * (NdotL * light.intensity / Ld2), color);
-    }
 
     INLINE_XPU void shadeFromIBL(const Material &material, const RayTracerSettings& settings, const Texture* textures, Color& color, const Color factor = White) {
         if (settings.skybox_irradiance_texture_id < 0 ||
@@ -72,25 +65,25 @@ struct SurfaceShader {
         color = D.mulAdd(Fd * factor, Fs.mulAdd(S * factor, color));
     }
 
-    INLINE_XPU void prepareForShading(const Material& material, Ray &ray, RayHit &hit, const Texture *textures) {
-        P = ray[hit.distance];
+    INLINE_XPU void prepareForShading(const Material& material, RayHit &hit, const vec3& ray_direction, const Texture *textures) {
+        P = hit.position;
         N = hit.from_behind ? -hit.Ng : hit.Ng;
 
         if (textures && material.hasNormalMap())
             N = rotateNormal(N, sampleNormal(material, hit, textures), material.normal_magnitude);
 
-        R = RF = ray.direction.reflectedAround(N);
-        V = -ray.direction;
+        R = RF = ray_direction.reflectedAround(N);
+        V = -ray_direction;
         NdotV = clampedValue(N.dot(V));
         albedo_from_map = (textures && material.hasAlbedoMap()) ? sampleAlbedo(material, hit, textures) : White;
 
         refracted = material.isRefractive() || material.hasMedium();
         if (refracted) {
-            IOR = hit.from_behind ? (material.IOR / IOR_AIR) : (IOR_AIR / material.IOR);
+            IOR = material.IOR == 1.0f ? 1.0f : (hit.from_behind ? (material.IOR / IOR_AIR) : (IOR_AIR / material.IOR));
             f32 c = IOR*IOR * (1.0f - (NdotV * NdotV));
             refracted = c < 1.0f;
             if (refracted)
-                RF = N.scaleAdd(IOR * NdotV - sqrtf(1 - c), ray.direction * IOR).normalized();
+                RF = IOR == 1.0f ? ray_direction : (N.scaleAdd(IOR * NdotV - sqrtf(1 - c), ray_direction * IOR).normalized());
         }
     }
 
@@ -251,16 +244,85 @@ struct SurfaceShader {
         return found;
     }
 
+    INLINE_XPU void shadeFromLight(const Material& material, const Light &light, Color &color) {
+        radianceFraction(material);
+        color = (Fs + Fd).mulAdd(light.color * (NdotL * light.intensity / Ld2), color);
+    }
+
+    INLINE_XPU void shadeFromLights(RayTracerBase& ray_tracer, const Material& material, Color &color) {
+        for (u32 i = 0; i < ray_tracer.counts.lights; i++) {
+            const Light& light{ray_tracer.lights[i]};
+            if (isFacingLight(light)) {
+                bool in_shadow = false;
+                if (light.flags & Light_IsShadowing) {
+                    ray_tracer.shadow_ray.origin = P;
+                    ray_tracer.shadow_ray.direction = L;
+                    ray_tracer.trace(ray_tracer.shadow_ray, ray_tracer.shadow_hit, Ld, true);
+                    in_shadow = ray_tracer.shadow_hit.found;
+                }
+                if (!in_shadow)
+                    shadeFromLight(material, light, color);
+            }
+        }
+    }
+
+    INLINE_XPU void shadeFromMedium(RayTracerBase& ray_tracer, const Material& material, Color& transparency, Color &color) {
+        const Color sigma_a = material.absorption;// * 100.0f; // absorption coefficient
+        const f32 d = (prior_P - P).length();
+        f32 step_size = ray_tracer.primary_hit.cone_width ;// * 100.0f;
+        const u32 ns = clampedValue((u32)ceilf(d / step_size), 15.0f, 100.0f);
+        step_size = d / (f32)ns;
+        vec3 sample_pos{prior_P};
+        vec3 step = ray_tracer.primary_ray.direction * step_size;
+        sample_pos += step * 0.5f;
+        for (u32 n = 0; n < ns; ++n, sample_pos += step) {
+            // attenuate volume object transparency by current sample transmission value
+            transparency *= sigma_a.exp(-step_size);
+
+            // In-Scattering. Find the distance traveled by light through
+            // the volume to our sample point. Then apply Beer's law.
+            if (ray_tracer.lights && ray_tracer.counts.lights > 0) {
+                for (u32 i = 0; i < ray_tracer.counts.lights; i++) {
+                    const Light& light{ray_tracer.lights[i]};
+                    Ld2 = (light.transform.position - sample_pos).squaredLength();
+                    Ld = sqrtf(Ld2);
+                    color += transparency * sigma_a.exp(-Ld) * light.color * (0.01f * light.intensity / Ld2);
+                }
+            }
+        }
+    }
+
+    INLINE_XPU void shade(RayTracerBase &ray_tracer, Geometry* geometry, const Material& material, Color& color) {
+        Ray& ray{ray_tracer.primary_ray};
+        RayHit& hit{ray_tracer.primary_hit};
+
+        Color transparency{White}; // initialize transparency to 1
+        prior_P = ray.depth == 1 ? ray.origin : P;
+        prepareForShading(material, hit, ray.direction, ray_tracer.textures);
+        if (material.hasMedium()) {
+            if (hit.from_behind)
+                shadeFromMedium(ray_tracer, material, transparency, color);
+        } else {
+            // Point / Directional lights:
+            if (ray_tracer.lights && ray_tracer.counts.lights > 0)
+                shadeFromLights(ray_tracer, material, color);
+
+            // Area Lights:
+            if (ray_tracer.scene_flags & SCENE_HAD_EMISSIVE_QUADS)
+                shadeFromEmissiveQuads(material, ray_tracer.shadow_ray, ray_tracer.shadow_hit, geometry,
+                ray_tracer.geometries, ray_tracer.counts.geometries, ray_tracer.materials, color);
+
+            // Image Based Lighting:
+            shadeFromIBL(material, ray_tracer.settings, ray_tracer.textures, color, transparency);
+        }
+    }
+
     INLINE_XPU Color shadePixelDebug(
-        Ray& ray,
         RayHit &hit,
-        const Geometry &geometry,
         const Material &material,
         const RayTracerSettings &settings,
         const CameraRayProjection &projection,
         const Texture *textures) {
-        hit.finalize(geometry.transform.scale, material.uv_repeat, projection.getProjectedArea(ray.pixel_coords));
-        prepareForShading(material, ray, hit, textures);
         const f32 depth = projection.getDepthAt(P);
         switch (settings.render_mode) {
             case RenderMode_UVs      : return getColorByUV(hit.uv);

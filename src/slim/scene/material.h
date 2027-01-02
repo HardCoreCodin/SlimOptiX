@@ -126,6 +126,7 @@ struct Material {
     f32 IOR = 1.0f;
 
     Color reflectivity{F0_Default};
+    Color absorption{Black};
     f32 metalness = 0.0f;
 
     INLINE_XPU bool isEmissive() const { return flags & MATERIAL_IS_EMISSIVE; }

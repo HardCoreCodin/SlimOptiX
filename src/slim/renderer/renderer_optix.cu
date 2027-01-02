@@ -87,28 +87,24 @@ OPTIX_RAYGEN_PROGRAM(renderFrame)()
     if (idx.x >= dim.width) return;
     if (idx.y >= dim.height) return;
 
-    CameraRayProjection& projection{optixLaunchParams.render_data.projection};
-    RayTracerSettings& settings{optixLaunchParams.render_data.settings};
-    Geometry* geometries{optixLaunchParams.geometries};
-    Texture* textures{optixLaunchParams.textures};
-    Material* materials{optixLaunchParams.materials};
-    Light* lights{optixLaunchParams.lights};
-    auto& world{optixLaunchParams.world};
-
-    SceneCountsData & counts{optixLaunchParams.render_data.scene_counts};
-    const u8 scene_flags = 0;
-
-    RayHit hit;
-    Ray ray;
-    ray.pixel_coords.x = idx.x;
-    ray.pixel_coords.y = idx.y;
-    const vec3 direction = projection.getRayDirectionAt(idx.x, idx.y);
+    RayTracer ray_tracer{
+        optixLaunchParams.render_data.settings,
+        optixLaunchParams.render_data.projection,
+        optixLaunchParams.render_data.scene_counts,
+        0,
+        optixLaunchParams.geometries,
+        optixLaunchParams.materials,
+        optixLaunchParams.textures,
+        optixLaunchParams.lights,
+        optixLaunchParams.world
+    };
 
     Color color{Black};
     f32 depth = 0.0f;
-    SurfaceShader surface;
 
-    renderPixel(settings, projection, counts, geometries, materials, textures, lights, world, scene_flags, surface, ray, hit, direction, color, depth);
+    ray_tracer.primary_ray.pixel_coords.x = idx.x;
+    ray_tracer.primary_ray.pixel_coords.y = idx.y;
+    ray_tracer.renderPixel(ray_tracer.projection.getRayDirectionAt(idx.x, idx.y), color, depth);
 
     optixLaunchParams.render_data.content[dim.width * idx.y + idx.x] = color.toByteColor().value;
 }

@@ -45,8 +45,7 @@ struct Selection {
             // This is the first frame after the left mouse button went down:
             // Cast a ray onto the scene to find the closest object behind the hovered pixel:
             ray.reset(new_origin, new_direction);
-            Geometry *hit_geo = nullptr;
-            scene_tracer.trace(ray, hit, scene, hit_geo);
+            Geometry *hit_geo = scene_tracer.trace(ray, hit, scene);
             Light *hit_light = nullptr;
             Light *current_light = scene.lights;
 

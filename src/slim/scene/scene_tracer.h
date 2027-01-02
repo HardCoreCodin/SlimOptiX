@@ -23,7 +23,7 @@ struct SceneTracer {
         mesh_tracer = MeshTracer{mesh_stack_size, memory_allocator};
     }
 
-    XPU void trace(Ray &ray, RayHit &hit, const Scene &scene, Geometry*& geometry, bool any_hit = false, f32 max_distance = INFINITY) {
+    XPU Geometry* trace(Ray &ray, RayHit &hit, const Scene &scene, bool any_hit = false, f32 max_distance = INFINITY) {
         ray.reset(ray.direction.scaleAdd(TRACE_OFFSET, ray.origin), ray.direction);
         hit.distance = max_distance;
 
@@ -31,15 +31,12 @@ struct SceneTracer {
         f32 left_near_distance, right_near_distance, left_far_distance, right_far_distance;
         if (!(ray.hitsAABB(scene.bvh.nodes->aabb, left_near_distance, left_far_distance) && left_near_distance < hit.distance)) {
             hit.found = false;
-            return;
+            return nullptr;
         }
 
         u32 *indices = scene.bvh_leaf_geometry_indices;
-        if (unlikely(scene.bvh.nodes->leaf_count)) {
-            geometry = hitGeometries(indices, scene.counts.geometries, scene, left_far_distance, ray, hit, any_hit);
-            hit.found = geometry != nullptr;
-            return;
-        }
+        if (unlikely(scene.bvh.nodes->leaf_count))
+            return hitGeometries(indices, scene.counts.geometries, scene, left_far_distance, ray, hit, any_hit);
 
         BVHNode *left_node = scene.bvh.nodes + scene.bvh.nodes->first_index;
         BVHNode *right_node, *tmp_node;
@@ -99,8 +96,7 @@ struct SceneTracer {
             }
         }
 
-        geometry = closest_hit_geo;
-        hit.found = geometry != nullptr;
+        return closest_hit_geo;
     }
 
     XPU Geometry* hitGeometries(const u32 *geometry_indices, u32 geo_count, const Scene &scene, f32 closest_distance, const Ray &ray, RayHit &hit, bool any_hit) {
@@ -116,12 +112,15 @@ struct SceneTracer {
                 continue;
 
             if (hitGeometryInLocalSpace(*geo, scene.meshes, ray, aux_hit, any_hit)) {
-                if (any_hit)
+                if (any_hit) {
+                    hit.found = true;
                     return geo;
+                }
 
                 if (aux_hit.distance < hit.distance) {
                     hit_geo = geo;
                     hit = aux_hit;
+                    hit.found = true;
                     hit.normal = hit.normal.normalized();
                     hit.NdotRd = fabsf(hit.normal.dot(aux_ray.direction));
                     hit.Ng = geo->transform.externNormal(hit.normal);

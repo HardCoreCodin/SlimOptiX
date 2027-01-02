@@ -384,9 +384,12 @@ struct OptiXRenderer {
                     owlBufferRelease(uvsBuffer);
                 }
 
+                u8 flags = 0;
+                if (!normals.empty()) flags |= GEOM_HAS_NORMALS;
+                if (!uvs.empty()) flags |= GEOM_HAS_UVS;
                 GeometryType type{GeometryType_Mesh};
                 owlGeomSetRaw(geom, "type", &type);
-                owlGeomSet1uc(geom, "flags", (u8)(1 * (!normals.empty()) + 2 * (!uvs.empty() > 0)));
+                owlGeomSet1uc(geom, "flags", flags);
 
                 generatedGeoms.push_back(geom);
             }

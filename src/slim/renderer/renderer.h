@@ -21,9 +21,6 @@ struct RayTracingRenderer {
     OptiXRenderer optix_renderer;
 
     RayTracerSettings settings;
-    SurfaceShader surface;
-    Ray ray;
-    RayHit hit;
     Color color;
     f32 depth;
 
@@ -57,10 +54,7 @@ struct RayTracingRenderer {
     }
 
     void render(Viewport &viewport, bool update_scene = true, bool use_GPU = false) {
-        const Camera &camera = *viewport.camera;
         Canvas &canvas = viewport.canvas;
-
-        ray.origin = camera.position;
 
         if (update_scene) {
             scene.updateAABBs();
@@ -79,15 +73,27 @@ struct RayTracingRenderer {
     }
 
     void renderOnCPU(const Dimensions &dim) {
+        RayTracer ray_tracer{
+            settings,
+            projection,
+            scene.counts,
+            scene.flags,
+            scene.geometries,
+            scene.materials,
+            scene.textures,
+            scene.lights,
+            scene,
+            scene_tracer
+        };
         i32 width  = dim.width; // * (canvas.antialias == SSAA ? 2 : 1);
         i32 height = dim.height;// * (canvas.antialias == SSAA ? 2 : 1);
-        vec2 C;
+        Ray& ray{ray_tracer.primary_ray};
         vec3 direction;
-        for (C.y = projection.C_start.y, ray.pixel_coords.y = 0; ray.pixel_coords.y < height;
-             C.y -= projection.sample_size, ray.pixel_coords.y++, projection.start += projection.down) {
-            for (direction = projection.start, C.x = projection.C_start.x, ray.pixel_coords.x = 0;  ray.pixel_coords.x < width;
-                 direction += projection.right, C.x += projection.sample_size, ray.pixel_coords.x++) {
-                renderPixel(settings, projection, scene, scene_tracer, surface, ray, hit, direction, color, depth);
+        vec3 start = projection.start;
+        for (ray.pixel_coords.y = 0; ray.pixel_coords.y < height; ray.pixel_coords.y++, start += projection.down) {
+            direction = start;
+            for (ray.pixel_coords.x = 0; ray.pixel_coords.x < width; ray.pixel_coords.x++, direction += projection.right) {
+                ray_tracer.renderPixel(direction, color, depth);
                 window::content[width * ray.pixel_coords.y + ray.pixel_coords.x] = color.toByteColor().value;
             }
         }
